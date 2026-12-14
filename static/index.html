@@ -8,6 +8,10 @@
 .product a{margin-left:auto;text-underline-offset:3px}
 .product time{font-size:12px;color:#527078}
 .results{font-weight:600;margin-bottom:10px}
+.sort{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.sort button{background:white;color:#126b68;border:1px solid #aacac6;padding:8px 10px;border-radius:9px}
+.sort button[aria-pressed=true]{background:#126b68;color:white;border-color:#126b68}
+.rating{font-size:14px;color:#875700;margin-left:12px}
 @media(max-width:540px){main{padding:12px}.product{grid-template-columns:74px 1fr;gap:10px}.product footer{gap:5px 8px}.product time{order:3;width:100%}}
 </style><main><header><small style="color:#b9e4df">GEMINI · AI AGENT</small><h1>智選 AI 購物助手</h1>即時商品查詢・個人化推薦・客服政策</header><p>試試：推薦 2000 元內的無線耳機，或貼上品牌官方商品網址。</p><button id="clear">清除對話</button><section id="chat" aria-live="polite"></section><form><input id="input" required maxlength="3000" placeholder="輸入購物需求…"><button id="send">送出</button></form><small>價格及庫存以商家頁面為準；請勿輸入個人敏感資料。</small></main><script>
 function add(parent, tag, text, className) {
@@ -16,6 +20,38 @@ function add(parent, tag, text, className) {
   node.textContent = text;
   parent.append(node);
   return node;
+}
+
+function renderList(parent, products) {
+  const controls = add(parent, 'div', '', 'sort');
+  const list = add(parent, 'div', '');
+  const rows = products.map(p => ({p, node:renderProduct(list, p)}));
+  if (rows.length < 2) return controls.remove();
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', '商品排序');
+  let active = '', direction = -1;
+  for (const [key, label] of [['price', '價格'], ['rating', '評價']]) {
+    const button = add(controls, 'button', label + ' ↕');
+    button.type = 'button';
+    button.dataset.label = label;
+    button.setAttribute('aria-pressed', 'false');
+    button.onclick = () => {
+      direction = active === key ? -direction : -1;
+      active = key;
+      for (const btn of controls.children) {
+        const selected = btn === button;
+        btn.setAttribute('aria-pressed', String(selected));
+        btn.textContent = btn.dataset.label + (selected ? (direction === -1 ? ' ↓ 高到低' : ' ↑ 低到高') : ' ↕');
+      }
+      const ordered = rows.slice();
+      ordered.sort((a, b) => {
+        const x = a.p[key], y = b.p[key];
+        if (x == null || y == null) return Number(x == null) - Number(y == null);
+        return direction * (x - y);
+      });
+      list.replaceChildren(...ordered.map(row => row.node));
+    };
+  }
 }
 
 function renderProduct(parent, p) {
@@ -33,6 +69,7 @@ function renderProduct(parent, p) {
   const info = add(row, 'div', '');
   add(info, 'h3', p.name);
   add(info, 'strong', p.price == null ? '價格未確認' : 'NT$ ' + p.price.toLocaleString('zh-TW'));
+  add(info, 'span', p.rating == null ? '暫無評分' : '★ ' + p.rating.toFixed(1) + ' / 5', 'rating');
   const meta = add(info, 'footer', '');
   add(meta, 'span', p.platform);
   if (p.crawled_at) {
@@ -49,6 +86,7 @@ function renderProduct(parent, p) {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
   }
+  return row;
 }
 let history=[];const chat=document.querySelector('#chat'),input=document.querySelector('#input'),send=document.querySelector('#send');function msg(text,user=false){let d=document.createElement('div');d.className='msg'+(user?' user':'');d.textContent=text;chat.append(d);return d}msg('你好！請告訴我想找的商品、預算或用途。');document.querySelector('#clear').onclick=()=>{if(send.disabled)return;history=[];chat.replaceChildren();msg('已清除對話。')};document.querySelector('form').onsubmit=async e=>{e.preventDefault();let text=input.value.trim();if(!text||send.disabled)return;msg(text,true);input.value='';send.disabled=true;let d=msg('正在查詢…');try{let r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history:history.slice(-12)})});let data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'請求失敗');
 const products = data.products || [];
@@ -58,5 +96,5 @@ d.textContent = listOnly ? '' : data.reply;
 if (listOnly) add(d, 'div', '找到 ' + products.length + ' 筆商品', 'results');
 const context = listOnly ? products.map((p,i) => (i+1) + '. ' + p.name + ' ' + p.platform + ' ' + (p.price ?? '價格未確認') + ' ' + p.url).join('\n') : data.reply;
 history.push({role:'user',text},{role:'assistant',text:context.slice(0,3000)});
-for (const p of products) renderProduct(d, p);
+if (products.length) renderList(d, products);
 }catch(err){d.textContent='查詢失敗：'+err.message}finally{send.disabled=false;input.focus();d.scrollIntoView({behavior:'smooth'})}};</script></html>
