@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>智選｜AI 購物助手</title><style>*{box-sizing:border-box}body{margin:0;background:#edf3f4;color:#17333c;font:16px system-ui}main{max-width:850px;margin:auto;padding:24px}header{background:#123e46;color:white;padding:24px;border-radius:20px}h1{margin:8px 0}#chat{min-height:300px;padding:18px 0}.msg{white-space:pre-wrap;background:white;border-radius:16px;padding:16px;margin:12px 0;overflow-wrap:anywhere}.user{background:#d2e9e5;margin-left:15%}form{display:flex;gap:8px;position:sticky;bottom:0;background:#edf3f4;padding:12px 0}input{flex:1;min-width:0;padding:14px;border:1px solid #aabfc3;border-radius:12px}button{background:#126b68;color:white;border:0;border-radius:12px;padding:12px;cursor:pointer}button:disabled{opacity:.5}a{color:#126b68}small{color:#527078}
+.product{display:grid;grid-template-columns:96px 1fr;gap:16px;align-items:center;border-top:1px solid #dce7e8;padding:16px 0;white-space:normal}
+.thumbnail{display:grid;place-items:center;aspect-ratio:1;border:1px solid #e1eaeb;border-radius:12px;overflow:hidden;color:#56737b;font-size:13px}
+.thumbnail img{width:100%;height:100%;object-fit:contain}
+.product h3{font-size:16px;margin:0 0 7px;line-height:1.5}
+.product strong{color:#116863;font-size:18px}
+.product footer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:6px;font-size:14px}
+.product a{margin-left:auto;text-underline-offset:3px}
+.product time{font-size:12px;color:#527078}
+.results{font-weight:600;margin-bottom:10px}
+@media(max-width:540px){main{padding:12px}.product{grid-template-columns:74px 1fr;gap:10px}.product footer{gap:5px 8px}.product time{order:3;width:100%}}
+</style><main><header><small style="color:#b9e4df">GEMINI · AI AGENT</small><h1>智選 AI 購物助手</h1>即時商品查詢・個人化推薦・客服政策</header><p>試試：推薦 2000 元內的無線耳機，或貼上品牌官方商品網址。</p><button id="clear">清除對話</button><section id="chat" aria-live="polite"></section><form><input id="input" required maxlength="3000" placeholder="輸入購物需求…"><button id="send">送出</button></form><small>價格及庫存以商家頁面為準；請勿輸入個人敏感資料。</small></main><script>
+function add(parent, tag, text, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function renderProduct(parent, p) {
+  const row = add(parent, 'article', '', 'product');
+  const photo = add(row, 'div', '暫無圖片', 'thumbnail');
+  if (p.image?.startsWith('https://')) {
+    const img = new Image(96, 96);
+    img.alt = p.name;
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { photo.textContent = '暫無圖片'; };
+    photo.replaceChildren(img);
+    img.src = p.image;
+  }
+  const info = add(row, 'div', '');
+  add(info, 'h3', p.name);
+  add(info, 'strong', p.price == null ? '價格未確認' : 'NT$ ' + p.price.toLocaleString('zh-TW'));
+  const meta = add(info, 'footer', '');
+  add(meta, 'span', p.platform);
+  if (p.crawled_at) {
+    const date = new Date(p.crawled_at);
+    const time = add(meta, 'time', date.toLocaleString('zh-TW', {
+      timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short'
+    }));
+    time.dateTime = p.crawled_at;
+    time.title = '查詢時間（台灣）';
+  }
+  if (p.url?.startsWith('https://')) {
+    const link = add(meta, 'a', '查看來源');
+    link.href = p.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+}
+let history=[];const chat=document.querySelector('#chat'),input=document.querySelector('#input'),send=document.querySelector('#send');function msg(text,user=false){let d=document.createElement('div');d.className='msg'+(user?' user':'');d.textContent=text;chat.append(d);return d}msg('你好！請告訴我想找的商品、預算或用途。');document.querySelector('#clear').onclick=()=>{if(send.disabled)return;history=[];chat.replaceChildren();msg('已清除對話。')};document.querySelector('form').onsubmit=async e=>{e.preventDefault();let text=input.value.trim();if(!text||send.disabled)return;msg(text,true);input.value='';send.disabled=true;let d=msg('正在查詢…');try{let r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history:history.slice(-12)})});let data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'請求失敗');
+const products = data.products || [];
+const isSearch = data.tools?.some(t => ['search_products','recommend_products'].includes(t.name));
+const listOnly = products.length && isSearch && !data.tools.some(t => ['compare_products','check_stock','search_faq'].includes(t.name));
+d.textContent = listOnly ? '' : data.reply;
+if (listOnly) add(d, 'div', '找到 ' + products.length + ' 筆商品', 'results');
+const context = listOnly ? products.map((p,i) => (i+1) + '. ' + p.name + ' ' + p.platform + ' ' + (p.price ?? '價格未確認') + ' ' + p.url).join('\n') : data.reply;
+history.push({role:'user',text},{role:'assistant',text:context.slice(0,3000)});
+for (const p of products) renderProduct(d, p);
+}catch(err){d.textContent='查詢失敗：'+err.message}finally{send.disabled=false;input.focus();d.scrollIntoView({behavior:'smooth'})}};</script></html>
