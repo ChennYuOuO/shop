@@ -131,7 +131,10 @@ def is_non_new(product):
             return True
     return False
 
-async def search(query,max_price=None, *, request_text=''):
+from budget import in_budget, price_range
+
+async def search(query,max_price=None, *, request_text='', min_price=None):
+    min_price, max_price = price_range(request_text) or (min_price, max_price)
     keyword = quote(query.strip(), safe='')
     if keyword in ('', '.', '..'):
         raise ValueError('請提供商品關鍵字')
@@ -143,5 +146,5 @@ async def search(query,max_price=None, *, request_text=''):
     products=[p for r in results for p in r['products']
               if (not phones or handset(p['name'], models))
               and (not new_only or not is_non_new(p))
-              and (max_price is None or (p['price'] is not None and p['price']<=max_price))]
+              and in_budget(p, min_price, max_price)]
     return {'products':products[:30],'sources':[{'source':r['source'],'status':r['status'],'reason':r.get('reason')} for r in results]}

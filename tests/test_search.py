@@ -2,9 +2,23 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
 from crawler import handset, phone_request, search
+from budget import price_range
 
 
 class SearchTests(IsolatedAsyncioTestCase):
+    def test_ranges(self):
+        for text in ['NT$ 10,000 ～ 20,000 元', '1至2萬', '1萬到2萬', '10k-20k', '20000到10000']:
+            self.assertEqual(price_range(text), (10000, 20000))
+        self.assertIsNone(price_range('iPhone 15-17'))
+        self.assertIsNone(price_range('128-256GB'))
+
+    async def test_inclusive_range(self):
+        with patch('crawler.page') as page:
+            page.return_value = {'source':'test', 'status':'ok',
+                                 'products':[{'price':p} for p in [None,999,1000,2000,2001]]}
+            result = await search('耳機', 3000, request_text='1000到2000元')
+            self.assertEqual([p['price'] for p in result['products']], [1000,2000]*2)
+
     async def test_new_only(self):
         phone = {'name':'Galaxy S24 Ultra 256GB', 'price':20000}
         others = [dict(phone, name=tag + phone['name']) for tag in
